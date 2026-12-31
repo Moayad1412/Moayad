@@ -1,4 +1,5 @@
 import { ExercisePlayer } from './player'
+import * as account from './account'
 import * as rest from './rest'
 import * as log from './log'
 import { muscles as muscleNames, mistakes as mistakeNames } from './labels'
@@ -163,14 +164,23 @@ function showDay(day: string) {
       remember()
       location.hash === `#${plan.days[0]}` ? showDay(plan.days[0]) : (location.hash = plan.days[0])
     } }, `أكملت الأسبوع ${week}. ابدأ الأسبوع ${week + 1}`),
-    log.backupDue() && h('p', { class: 'near' }, 'سجلاتك على هذا الجهاز فقط، ولم تنسخها منذ أسبوع. ', h('button', { type: 'button', click: openBackup }, 'انسخها الآن')),
+    account.state !== 'safe' && account.state !== 'busy' && log.backupDue() && h('p', { class: 'near' }, 'سجلاتك على هذا الجهاز فقط، ولم تنسخها منذ أسبوع. ', h('button', { type: 'button', click: openBackup }, 'انسخها الآن')),
     warmUp(),
+    h('p', { class: 'hint', id: 'where' }, WHERE[account.state]),
     h('footer', {}, h('p', {}, 'نماذج الحركة من TalktoFit وgym3d برخصة MIT. ',
       h('a', { href: `${DATA}/talktofit-LICENSE.txt`, target: '_blank', rel: 'noopener' }, 'رخصة TalktoFit'), ' ', h('a', { href: `${DATA}/equipment/gym3d-LICENSE.txt`, target: '_blank', rel: 'noopener' }, 'رخصة gym3d'))),
   ].filter((c): c is HTMLElement => Boolean(c)))
   const chosen = weeks.children[week - 1] as HTMLElement
   weeks.scrollLeft += chosen.getBoundingClientRect().left - weeks.getBoundingClientRect().left - (weeks.clientWidth - chosen.clientWidth) / 2
   warm(day, week)
+}
+
+const WHERE: Record<account.State, string> = {
+  off: 'سجلاتك محفوظة على هذا الجهاز فقط.',
+  wait: 'سجلاتك على جهازك. جارٍ الاتصال بحسابك…',
+  busy: 'سجلاتك على جهازك. جارٍ نسخها إلى حسابك…',
+  safe: 'سجلاتك محفوظة على جهازك وفي حسابك على Claude ✓',
+  failed: 'سجلاتك على جهازك. تعذر نسخها إلى حسابك، وستُعاد المحاولة عند فتح التطبيق.',
 }
 
 /** The warm-up of the program file. */
@@ -361,6 +371,9 @@ function motionInfo(clip: string) {
   ]
 }
 
+/** Tells the open exercise that the log or the state of the account changed. */
+let sync = (_merged: boolean) => {}
+
 function logger(day: string, week: number, item: Item) {
   const saved = log.get(day, week, item.ex)
   const sets: log.SetEntry[] = Array.from({ length: Math.max(item.sets, saved?.sets.length ?? 0) }, (_, i) => [...(saved?.sets[i] ?? ['', ''])] as log.SetEntry)
@@ -372,8 +385,19 @@ function logger(day: string, week: number, item: Item) {
   const rows = h('div', { class: 'sets' })
   const many = item.unit === 's' ? 'ثانية' : 'تكرار'
 
+  let onDevice = true
+  let touched = false
+  const tell = () => {
+    if (!touched) return
+    if (account.state === 'safe') note.textContent = onDevice ? 'محفوظ على جهازك وفي حسابك' : 'محفوظ في حسابك'
+    else if (account.state === 'busy' || account.state === 'wait') note.textContent = 'جارٍ الحفظ في حسابك…'
+    else note.textContent = onDevice ? 'محفوظ على جهازك' : 'لم يُحفظ: المتصفح يمنع التخزين. اخرج من التصفح الخاص.'
+  }
   const keep = () => {
-    note.textContent = log.save(day, week, item.ex, sets) ? 'محفوظ على جهازك' : 'لم يُحفظ: المتصفح يمنع التخزين. اخرج من التصفح الخاص.'
+    touched = true
+    onDevice = log.save(day, week, item.ex, sets)
+    account.push()
+    tell()
     past.replaceChildren(...pastTable(day, item))
   }
   const field = (set: number, part: 0 | 1, label: string, hint: string) => {
@@ -401,6 +425,22 @@ function logger(day: string, week: number, item: Item) {
   const row = (i: number) => h('div', { class: 'set' }, h('b', {}, String(i + 1)),
     field(i, 0, 'كجم', last?.sets[i]?.[0] || ''), field(i, 1, many, last?.sets[i]?.[1] || item.reps))
   rows.append(...sets.map((_, i) => row(i)))
+  // Another copy arrived while this page is open. The field being typed in is left alone.
+  sync = (merged) => {
+    if (merged) {
+      const now = log.get(day, week, item.ex)?.sets ?? []
+      while (sets.length < now.length) {
+        sets.push(['', ''])
+        rows.append(row(sets.length - 1))
+      }
+      sets.forEach((set, i) => ([0, 1] as const).forEach((part) => {
+        const input = rows.querySelector<HTMLInputElement>(`#s${i}-${part}`)!
+        if (input !== document.activeElement) input.value = set[part] = now[i]?.[part] ?? ''
+      }))
+      past.replaceChildren(...pastTable(day, item))
+    }
+    tell()
+  }
   past.append(...pastTable(day, item))
 
   return h('section', { class: 'log' },
@@ -484,6 +524,7 @@ const text = $<HTMLTextAreaElement>('backup-text')
 function openBackup() {
   text.value = log.dump()
   $('backup-note').textContent = ''
+  $('backup-where').textContent = WHERE[account.state]
   dialog.showModal()
 }
 $('backup-close').onclick = () => dialog.close()
@@ -501,6 +542,7 @@ $('backup-copy').onclick = async () => {
 $('backup-restore').onclick = () => {
   try {
     $('backup-note').textContent = `تمت استعادة ${log.restore(text.value)} سجل.`
+    account.push()
     route()
   } catch {
     $('backup-note').textContent = 'النص ليس نسخة صالحة. الصق النص كاملًا كما نسخته.'
@@ -553,6 +595,14 @@ addEventListener('hashchange', () => {
   before = kind
 })
 route()
+void account.connect((merged) => {
+  if (view.hidden) sync(merged)
+  else if (merged) route()
+  else {
+    const where = document.getElementById('where')
+    if (where) where.textContent = WHERE[account.state]
+  }
+})
 
 if (import.meta.env.PROD) void worker()?.register('./sw.js').catch(() => undefined)
 void (async () => navigator.storage?.persist?.())().catch(() => undefined)
