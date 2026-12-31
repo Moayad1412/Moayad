@@ -166,7 +166,7 @@ function showDay(day: string) {
     } }, `أكملت الأسبوع ${week}. ابدأ الأسبوع ${week + 1}`),
     account.state !== 'safe' && account.state !== 'busy' && log.backupDue() && h('p', { class: 'near' }, 'سجلاتك على هذا الجهاز فقط، ولم تنسخها منذ أسبوع. ', h('button', { type: 'button', click: openBackup }, 'انسخها الآن')),
     warmUp(),
-    h('p', { class: 'hint', id: 'where' }, WHERE[account.state]),
+    h('p', { class: 'hint', id: 'where' }, where()),
     h('footer', {}, h('p', {}, 'نماذج الحركة من TalktoFit وgym3d برخصة MIT. ',
       h('a', { href: `${DATA}/talktofit-LICENSE.txt`, target: '_blank', rel: 'noopener' }, 'رخصة TalktoFit'), ' ', h('a', { href: `${DATA}/equipment/gym3d-LICENSE.txt`, target: '_blank', rel: 'noopener' }, 'رخصة gym3d'))),
   ].filter((c): c is HTMLElement => Boolean(c)))
@@ -179,8 +179,13 @@ const WHERE: Record<account.State, string> = {
   off: 'سجلاتك محفوظة على هذا الجهاز فقط.',
   wait: 'سجلاتك على جهازك. جارٍ الاتصال بحسابك…',
   busy: 'سجلاتك على جهازك. جارٍ نسخها إلى حسابك…',
-  safe: 'سجلاتك محفوظة على جهازك وفي حسابك على Claude ✓',
+  safe: 'متصل بحسابك. لا توجد سجلات فيه بعد.',
   failed: 'سجلاتك على جهازك. تعذر نسخها إلى حسابك، وستُعاد المحاولة عند فتح التطبيق.',
+}
+
+function where() {
+  const count = account.held()
+  return account.state === 'safe' && count ? `محفوظ على جهازك وفي حسابك ✓ عدد التمارين المسجلة في حسابك: ${count}` : WHERE[account.state]
 }
 
 /** The warm-up of the program file. */
@@ -524,7 +529,7 @@ const text = $<HTMLTextAreaElement>('backup-text')
 function openBackup() {
   text.value = log.dump()
   $('backup-note').textContent = ''
-  $('backup-where').textContent = WHERE[account.state]
+  $('backup-where').textContent = where()
   dialog.showModal()
 }
 $('backup-close').onclick = () => dialog.close()
@@ -599,8 +604,8 @@ void account.connect((merged) => {
   if (view.hidden) sync(merged)
   else if (merged) route()
   else {
-    const where = document.getElementById('where')
-    if (where) where.textContent = WHERE[account.state]
+    const line = document.getElementById('where')
+    if (line) line.textContent = where()
   }
 })
 

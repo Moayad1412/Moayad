@@ -4,7 +4,7 @@ import * as log from './log'
 interface Doc { id: string; data(): Record<string, unknown> | undefined; metadata: { fromCache: boolean; hasPendingWrites: boolean } }
 interface Snapshot { docs: Doc[]; metadata: { fromCache: boolean } }
 interface Collection {
-  doc(id: string): { set(data: object): Promise<void> }
+  doc(id: string): { set(data: object): Promise<void>; get(): Promise<Doc> }
   onSnapshot(next: (snap: Snapshot) => void, error: (e: unknown) => void): () => void
 }
 interface Claude { use(name: 'db'): Promise<{ collection(path: string): Collection } | null>; use(name: 'user'): Promise<{ id(): Promise<string | null> } | null> }
@@ -29,6 +29,9 @@ function become(next: State) {
 
 /** One document holds one day of one week: "u1-3" for "u1/3/…". */
 const docOf = (id: string) => id.split('/').slice(0, 2).join('-')
+/** How many exercises the account has confirmed to hold. */
+export const held = () => Object.entries(log.all()).filter(([id, entry]) => entry.sets.length && there.has(id)).length
+
 const missing = () => Object.entries(log.all()).filter(([id, entry]) => entry.mod > (there.get(id) ?? 0)).map(([id]) => docOf(id))
 
 export async function connect(onChange: (merged: boolean) => void) {
@@ -71,7 +74,8 @@ function receive(snap: Snapshot) {
   if (!snap.metadata.fromCache) answered = true
   if (merged) changed(true)
   if (answered) log.settle()
-  if (answered) void send()
+  // While someone types, the timer of push() decides.
+  if (answered && !timer) void send()
 }
 
 /** Call after every change. A burst of typing becomes one write. */
@@ -85,19 +89,38 @@ addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') void send()
 })
 
+/** Reads the document back, so that "saved" is only ever said of what the account really holds. */
+async function confirm(id: string, copy: Record<string, log.Entry>) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt) await new Promise((done) => setTimeout(done, 700 * attempt))
+    const doc = await mine!.doc(id).get()
+    const found = doc.data()?.entries as Record<string, Partial<log.Entry>> | undefined
+    if (!doc.metadata.fromCache && !doc.metadata.hasPendingWrites && Object.entries(copy).every(([key, entry]) => (found?.[key]?.mod ?? 0) >= entry.mod)) return
+  }
+  throw new Error(`The account does not show ${id}`)
+}
+
 async function send() {
-  if (!mine || !answered || working) return
+  if (!mine || !answered) return
+  if (working) {
+    // The write under way ends first.
+    clearTimeout(timer)
+    timer = window.setTimeout(send, 400)
+    return
+  }
   working = true
   clearTimeout(timer)
+  timer = 0
   try {
-    for (let id = missing()[0]; id; id = missing()[0]) {
+    for (let id = missing()[0]; id && !timer; id = missing()[0]) {
       become('busy')
-      const held = Object.entries(log.all()).filter(([key]) => docOf(key) === id)
-      const copy = structuredClone(Object.fromEntries(held.map(([key, entry]) => [key.split('/')[2], entry])))
+      const own = Object.entries(log.all()).filter(([key]) => docOf(key) === id)
+      const copy = structuredClone(Object.fromEntries(own.map(([key, entry]) => [key.split('/')[2], entry])))
       await mine.doc(id).set({ entries: copy })
-      for (const [key] of held) there.set(key, copy[key.split('/')[2]].mod)
+      await confirm(id, copy)
+      for (const [key] of own) there.set(key, copy[key.split('/')[2]].mod)
     }
-    become('safe')
+    if (!missing().length) become('safe')
   } catch (error) {
     console.error(error)
     become('failed')
