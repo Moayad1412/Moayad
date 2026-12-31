@@ -20,6 +20,8 @@ interface Item {
   early?: string
   last?: string
   rest?: string
+  /** Repetitions left in reserve at the end of a set. */
+  spare?: string
 }
 interface Exercise { ar: string; en: string; clips: string[]; near: string; cue: string; alts: string[] }
 interface Day { name: string; when?: string; focus?: string; weeks: Item[][] }
@@ -151,7 +153,7 @@ function showDay(day: string) {
             h('span', { class: 'count', 'aria-label': `سجلت ${count} من ${item.sets} مجموعات` }, ltr(`${count}/${item.sets}`))))
       }))),
     h('footer', {}, h('p', {}, 'نماذج الحركة من TalktoFit وgym3d برخصة MIT. ',
-      h('a', { href: `${DATA}/talktofit-LICENSE.txt` }, 'رخصة TalktoFit'), ' ', h('a', { href: `${DATA}/equipment/gym3d-LICENSE.txt` }, 'رخصة gym3d'))),
+      h('a', { href: `${DATA}/talktofit-LICENSE.txt`, target: '_blank', rel: 'noopener' }, 'رخصة TalktoFit'), ' ', h('a', { href: `${DATA}/equipment/gym3d-LICENSE.txt`, target: '_blank', rel: 'noopener' }, 'رخصة gym3d'))),
   )
   const chosen = weeks.children[week - 1] as HTMLElement
   weeks.scrollLeft += chosen.getBoundingClientRect().left - weeks.getBoundingClientRect().left - (weeks.clientWidth - chosen.clientWidth) / 2
@@ -162,11 +164,20 @@ function amount(item: Item) {
   return h('small', {}, `${item.sets} × `, ltr(item.reps), item.unit === 's' && ' ثانية', item.each && ` ${item.each}`)
 }
 
+/** A sandboxed page may not even ask for the service worker. */
+function worker() {
+  try {
+    return navigator.serviceWorker as ServiceWorkerContainer | undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Fetches the motions of a day, so that they also play in a gym without a signal. */
 let warmed = ''
 function warm(day: string, week: number) {
   const id = `${day}/${week}`
-  if (warmed === id || !navigator.serviceWorker?.controller) return
+  if (warmed === id || !worker()?.controller) return
   warmed = id
   const files = new Set(itemsOf(day, week).flatMap((item) => schedule.exercises[item.ex].clips.flatMap((clip) => catalog[clip].files)))
   void (async () => {
@@ -250,7 +261,8 @@ function showExercise(day: string, index: number) {
   const facts: [string, Child][] = [
     ['المجموعات', String(item.sets)],
     [item.unit === 's' ? 'الثواني' : 'التكرارات', ltr(item.reps)],
-    ['الراحة', item.rest && h('span', {}, ltr(item.rest.replace(' min', '')), ' د')],
+    ['الراحة', item.rest && h('span', {}, ltr(item.rest.split(' ')[0]), item.rest.endsWith(' s') ? ' ث' : ' د')],
+    ['تكرارات تتركها', item.spare && ltr(item.spare)],
     ['الإحماء', item.warm && h('span', {}, ltr(item.warm), ' مجموعة')],
     ['جهد المجموعات الأولى', item.sets > 1 && item.early && h('span', {}, ltr(item.early.replace('~', '')), ' من 10')],
     ['جهد الأخيرة', item.last && h('span', {}, ltr(item.last.replace('~', '')), ' من 10')],
@@ -485,5 +497,5 @@ addEventListener('hashchange', () => {
 })
 route()
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => undefined)
-void navigator.storage?.persist?.().catch(() => undefined)
+if (import.meta.env.PROD) void worker()?.register('./sw.js').catch(() => undefined)
+void (async () => navigator.storage?.persist?.())().catch(() => undefined)
