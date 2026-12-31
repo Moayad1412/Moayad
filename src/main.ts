@@ -1,4 +1,5 @@
 import { ExercisePlayer } from './player'
+import * as rest from './rest'
 import * as log from './log'
 import { muscles as muscleNames, mistakes as mistakeNames } from './labels'
 import scheduleFile from './schedule.json'
@@ -288,7 +289,7 @@ function showExercise(day: string, index: number) {
     ['المجموعات', String(item.sets)],
     [item.unit === 's' ? 'الثواني' : 'التكرارات', h('span', {}, ltr(item.reps), item.each && h('small', {}, item.each))],
     ['الراحة', item.rest && h('span', {}, ltr(item.rest.split(' ')[0]), item.rest.endsWith(' s') ? ' ث' : ' د')],
-    ['توقف قبل الفشل بـ', item.spare && ltr(item.spare)],
+    ['توقف قبل الفشل بـ', item.spare && ltr(week === 1 ? '2-3' : item.spare)],
     ['الإحماء', item.warm && h('span', {}, ltr(item.warm), ' مجموعة')],
     ['جهد المجموعات الأولى', item.sets > 1 && item.early && h('span', {}, ltr(item.early.replace('~', '')), ' من 10')],
     ['جهد الأخيرة', item.last && h('span', {}, ltr(item.last.replace('~', '')), ' من 10')],
@@ -303,10 +304,11 @@ function showExercise(day: string, index: number) {
     tech && h('p', {}, h('b', {}, `آخر مجموعة ${tech[0]}: `), tech[1]),
     item.safety && h('p', { class: 'near' }, h('b', {}, 'السلامة: '), item.safety),
     cue && h('p', {}, h('b', {}, 'الأداء: '), cue),
+    week === 1 && item.spare && h('p', { class: 'hint' }, 'الأسبوع الأول للتعوّد: اترك 2–3 تكرارات، وثبّت أوزانك قبل أن تقترب من الفشل.'),
     logger(day, week, item),
     focus && !item.plain && h('p', {}, h('b', {}, `${FOCUS[focus][0]}: `), FOCUS[focus][1]),
     anatomy,
-    item.video && h('p', {}, h('a', { href: item.video, target: '_blank', rel: 'noopener' }, 'فيديو شرح التمرين في يوتيوب')),
+    item.video && h('p', {}, h('a', { class: 'video', href: item.video, target: '_blank', rel: 'noopener' }, 'فيديو شرح التمرين في يوتيوب')),
     exercise.alts.length > 0 && h('div', {}, h('b', {}, 'البدائل في برنامجك'), ...exercise.alts.map((a) => h('div', {}, ltr(a)))),
     h('nav', { class: 'steps' },
       index > 0 && h('a', { href: `#${day}-${index}` }, 'السابق'),
@@ -410,7 +412,9 @@ function logger(day: string, week: number, item: Item) {
     h('div', { class: 'under' }, h('button', { type: 'button', click: () => {
       sets.push(['', ''])
       rows.append(row(sets.length - 1))
-    } }, 'أضف مجموعة'), note),
+    } }, 'أضف مجموعة'),
+      item.rest && h('button', { type: 'button', click: () => rest.start(rest.secondsOf(item.rest!)) }, 'ابدأ الراحة ', ltr(rest.time(rest.secondsOf(item.rest))))),
+    note,
     past)
 }
 
@@ -533,6 +537,14 @@ function route() {
   else showDay(known ? day : home())
 }
 let before = ''
+// The stage comes back only after the tap that ended the typing. Sooner, it would slide under the finger and take the tap.
+details.addEventListener('focusin', (e) => {
+  if (e.target instanceof HTMLInputElement) document.body.classList.add('typing')
+})
+details.addEventListener('focusout', () => setTimeout(() => {
+  if (!(document.activeElement instanceof HTMLInputElement)) document.body.classList.remove('typing')
+}, 400))
+
 addEventListener('hashchange', () => {
   route()
   // Changing the day keeps the place on the page.
