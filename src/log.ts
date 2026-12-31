@@ -81,6 +81,28 @@ export function best(sets: SetEntry[]): SetEntry | undefined {
   return sets.filter(([w, r]) => w || r).sort((a, b) => Number(b[0]) - Number(a[0]) || Number(b[1]) - Number(a[1]))[0]
 }
 
+const COPIED = 'tamarini-copied-v1'
+export function backedUp() {
+  try {
+    localStorage.setItem(COPIED, String(Date.now()))
+  } catch {
+    // Only the reminder depends on it.
+  }
+}
+
+/** True if something was logged over a week ago and no copy was made in the last week. */
+export function backupDue() {
+  const week = 7 * 24 * 3600 * 1000
+  let copied = 0
+  try {
+    copied = Number(localStorage.getItem(COPIED))
+  } catch {
+    return false
+  }
+  const first = Math.min(...Object.values(log).map((e) => e.at).filter((at) => at > copied))
+  return Number.isFinite(first) && Date.now() - Math.max(first, copied) > week
+}
+
 export const dump = () => JSON.stringify(log)
 
 /** Adds a backup to the log. The backup wins where both have an entry. Returns how many entries it had. */
