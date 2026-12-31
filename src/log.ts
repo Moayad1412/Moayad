@@ -62,6 +62,12 @@ export function save(day: string, week: number, exercise: string, sets: SetEntry
   return write()
 }
 
+export const LAST_WEEK = 120
+
+/** The latest week with an entry on one of these days, or 0. */
+export const latestWeek = (days: string[]) =>
+  Math.max(0, ...Object.keys(log).map((id) => id.split('/')).filter(([day]) => days.includes(day)).map(([, week]) => Number(week)))
+
 /** Every time this exercise was done, on any day, newest first. */
 export function history(exercise: string) {
   return Object.entries(log)

@@ -78,7 +78,7 @@ try {
   if (schedule.plans.some((p) => p.id === saved.plan)) place.plan = saved.plan!
   for (const p of schedule.plans) {
     const week = Number(saved.week?.[p.id])
-    if (week >= 1 && week <= schedule.weeks) place.week[p.id] = Math.floor(week)
+    if (week >= 1 && week <= log.LAST_WEEK) place.week[p.id] = Math.floor(week)
   }
 } catch {
   // Without storage the app starts at the first week.
@@ -93,10 +93,10 @@ function remember() {
 
 const planOf = (day: string) => schedule.plans.find((p) => p.days.includes(day))!
 const weekOf = (plan: string) => place.week[plan] ?? 1
-/** A plan with one week repeats it. */
+/** After its last week a plan starts again, so week 13 is the first week of the second round. */
 const itemsOf = (day: string, week: number) => {
   const { weeks } = schedule.days[day]
-  return weeks[Math.min(week, weeks.length) - 1]
+  return weeks[(week - 1) % weeks.length]
 }
 const nameOf = (item: Item) => item.ar ?? schedule.exercises[item.ex].ar
 const filled = (sets: log.SetEntry[] = []) => sets.filter(([, reps]) => reps).length
@@ -118,7 +118,9 @@ function showDay(day: string) {
   const done = items.filter((item) => filled(log.get(day, week, item.ex)?.sets) >= item.sets).length
 
   const weeks = h('div', { class: 'weeks', role: 'group', 'aria-label': 'الأسبوع' })
-  for (let n = 1; n <= schedule.weeks; n++) {
+  // The next round appears once the last week of a round is open or was logged.
+  const rounds = Math.floor(Math.max(week, log.latestWeek(plan.days)) / schedule.weeks) + 1
+  for (let n = 1; n <= Math.min(rounds * schedule.weeks, log.LAST_WEEK); n++) {
     weeks.append(h('button', { type: 'button', 'aria-pressed': String(n === week), 'aria-label': `الأسبوع ${n}`, click: () => {
       place.week[plan.id] = n
       remember()
@@ -338,7 +340,7 @@ function logger(day: string, week: number, item: Item) {
     }) as HTMLInputElement
     input.value = sets[set][part]
     input.addEventListener('input', () => {
-      const value = log.number(input.value)
+      const value = part ? log.number(input.value).split('.')[0] : log.number(input.value)
       if (value !== input.value) input.value = value
       sets[set][part] = value
       keep()
@@ -361,12 +363,20 @@ function logger(day: string, week: number, item: Item) {
   return h('section', { class: 'log' },
     h('div', { class: 'title' }, h('h2', {}, 'سجّل مجموعاتك'), h('span', {}, `الأسبوع ${week}`)),
     last && h('p', { class: 'last' }, h('b', {}, `آخر مرة، ${date.format(last.at)}: `), describe(log.best(last.sets) ?? ['', ''], item.unit)),
+    last && ready(last.sets, item) && h('p', { class: 'ready' }, 'وصلت لأعلى التكرارات في كل المجموعات. ارفع الوزن بأصغر زيادة متاحة.'),
     rows,
     h('div', { class: 'under' }, h('button', { type: 'button', click: () => {
       sets.push(['', ''])
       rows.append(row(sets.length - 1))
     } }, 'أضف مجموعة'), note),
     past)
+}
+
+/** True if every set of the plan reached the top of its range: time to add weight. */
+function ready(sets: log.SetEntry[], item: Item) {
+  const top = Number(item.reps.split('-')[1])
+  const done = sets.slice(0, item.sets)
+  return item.unit !== 's' && done.length === item.sets && done.every(([weight, reps]) => weight && Number(reps) >= top)
 }
 
 /** Best set of each time, with the change in weight since the time before. */
