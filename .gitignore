@@ -1,0 +1,7 @@
+node_modules/
+dist/
+# Personal: this repository is public, so the training plan stays out of it.
+src/schedule.json
+# Made by "npm run data" from src/schedule.json.
+src/catalog.json
+public/data/

@@ -1,0 +1,479 @@
+import { ExercisePlayer } from './player'
+import * as log from './log'
+import { muscles as muscleNames, mistakes as mistakeNames } from './labels'
+import scheduleFile from './schedule.json'
+import catalogFile from './catalog.json'
+
+interface Item {
+  ex: string
+  sets: number
+  reps: string
+  ar?: string
+  near?: string
+  cue?: string
+  each?: string
+  /** "s" if the exercise is held for seconds. */
+  unit?: string
+  video?: string
+  warm?: string
+  tech?: string
+  early?: string
+  last?: string
+  rest?: string
+}
+interface Exercise { ar: string; en: string; clips: string[]; near: string; cue: string; alts: string[] }
+interface Day { name: string; when?: string; focus?: string; weeks: Item[][] }
+interface Schedule {
+  weeks: number
+  plans: { id: string; name: string; days: string[] }[]
+  days: Record<string, Day>
+  exercises: Record<string, Exercise>
+}
+interface Motion {
+  muscles: { name: string; share: number }[]
+  mistakes: { id: string; region: string; label: string }[]
+  files: string[]
+}
+
+const schedule = scheduleFile as unknown as Schedule
+const catalog = catalogFile as unknown as Record<string, Motion>
+const DATA = './data'
+
+const TECH: Record<string, [name: string, hint: string]> = {
+  Failure: ['للفشل', 'أكمل حتى لا تستطيع تكرارًا صحيحًا آخر.'],
+  'Failure + LLPs (Extend set)': ['للفشل + تكرارات جزئية', 'بعد الفشل أكمل بتكرارات جزئية في وضع الاستطالة.'],
+  'Myo-reps': ['مايو ريبس', 'بعد المجموعة خذ راحات قصيرة جدًا، وأكمل بمجموعات صغيرة.'],
+  'Static Stretch (30s)': ['إطالة ثابتة 30 ثانية', 'بعد آخر تكرار اثبت في وضع الإطالة 30 ثانية.'],
+}
+const FOCUS: Record<string, [name: string, hint: string]> = {
+  stretch: ['استطالة', 'انزل ببطء، وخذ أكبر مدى مريح، واثبت لحظة عند أقصى إطالة.'],
+  squeeze: ['انقباض', 'اعصر العضلة واثبت لحظة عند نهاية الرفع، ثم انزل بتحكم.'],
+}
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const view = $('view')
+const details = $('details')
+
+type Child = Node | string | null | false | undefined
+type Props = Record<string, string | number | boolean | EventListener | undefined>
+function h(tag: string, props: Props = {}, ...children: Child[]) {
+  const node = document.createElement(tag)
+  for (const [name, value] of Object.entries(props)) {
+    if (typeof value === 'function') node.addEventListener(name, value)
+    else if (value !== undefined && value !== false) node.setAttribute(name, value === true ? '' : String(value))
+  }
+  node.append(...children.filter((c): c is Node | string => Boolean(c)))
+  return node
+}
+/** Keeps "8-10" and English names in their own direction. */
+const ltr = (text: string) => h('bdi', { dir: 'ltr' }, text)
+
+// ---- What is open ----
+
+interface Place { plan: string; week: Record<string, number> }
+const PLACE = 'tamarini-place-v1'
+const place: Place = { plan: schedule.plans[0].id, week: {} }
+try {
+  const saved = JSON.parse(localStorage.getItem(PLACE) ?? '{}') as Partial<Place>
+  if (schedule.plans.some((p) => p.id === saved.plan)) place.plan = saved.plan!
+  for (const p of schedule.plans) {
+    const week = Number(saved.week?.[p.id])
+    if (week >= 1 && week <= schedule.weeks) place.week[p.id] = Math.floor(week)
+  }
+} catch {
+  // Without storage the app starts at the first week.
+}
+function remember() {
+  try {
+    localStorage.setItem(PLACE, JSON.stringify(place))
+  } catch {
+    // Only a convenience.
+  }
+}
+
+const planOf = (day: string) => schedule.plans.find((p) => p.days.includes(day))!
+const weekOf = (plan: string) => place.week[plan] ?? 1
+/** A plan with one week repeats it. */
+const itemsOf = (day: string, week: number) => {
+  const { weeks } = schedule.days[day]
+  return weeks[Math.min(week, weeks.length) - 1]
+}
+const nameOf = (item: Item) => item.ar ?? schedule.exercises[item.ex].ar
+const filled = (sets: log.SetEntry[] = []) => sets.filter(([, reps]) => reps).length
+
+const date = new Intl.DateTimeFormat('ar-u-ca-gregory-nu-latn', { day: 'numeric', month: 'short' })
+
+function describe([weight, reps]: log.SetEntry, unit?: string) {
+  const amount = unit === 's' ? `${reps || '–'} ثانية` : `${reps || '–'} تكرار`
+  return weight ? `${weight} كجم، ${amount}` : amount
+}
+
+// ---- Days ----
+
+function showDay(day: string) {
+  const plan = planOf(day)
+  const week = weekOf(plan.id)
+  const { name, focus } = schedule.days[day]
+  const items = itemsOf(day, week)
+  const done = items.filter((item) => filled(log.get(day, week, item.ex)?.sets) >= item.sets).length
+
+  const weeks = h('div', { class: 'weeks', role: 'group', 'aria-label': 'الأسبوع' })
+  for (let n = 1; n <= schedule.weeks; n++) {
+    weeks.append(h('button', { type: 'button', 'aria-pressed': String(n === week), 'aria-label': `الأسبوع ${n}`, click: () => {
+      place.week[plan.id] = n
+      remember()
+      showDay(day)
+    } }, String(n)))
+  }
+
+  view.replaceChildren(
+    h('header', {},
+      h('h1', {}, 'تماريني'),
+      h('nav', {}, h('a', { href: '#progress' }, 'التقدم'), h('button', { type: 'button', click: openBackup }, 'نسخة احتياطية'))),
+    h('div', { class: 'plans', role: 'group', 'aria-label': 'الجدول' },
+      ...schedule.plans.map((p) => h('a', { href: `#${p.days[0]}`, 'aria-current': p === plan && 'true' }, p.name))),
+    h('div', { class: 'week' }, h('span', {}, 'الأسبوع'), weeks),
+    h('div', { class: 'days', role: 'group', 'aria-label': 'اليوم' },
+      ...plan.days.map((d) => h('a', { href: `#${d}`, 'aria-current': d === day && 'true' },
+        h('b', {}, schedule.days[d].name), schedule.days[d].when && h('small', {}, schedule.days[d].when!)))),
+    h('section', { class: 'day' },
+      h('div', { class: 'title' },
+        h('h2', {}, name, focus && h('em', {}, FOCUS[focus][0])),
+        h('span', {}, `${done} من ${items.length}`)),
+      focus && h('p', { class: 'hint' }, FOCUS[focus][1]),
+      h('ol', {}, ...items.map((item, i) => {
+        const count = filled(log.get(day, week, item.ex)?.sets)
+        return h('li', { class: count >= item.sets && 'done' },
+          h('a', { href: `#${day}-${i + 1}` },
+            h('span', { class: 'what' }, h('b', {}, nameOf(item)), amount(item)),
+            h('span', { class: 'count', 'aria-label': `سجلت ${count} من ${item.sets} مجموعات` }, ltr(`${count}/${item.sets}`))))
+      }))),
+    h('footer', {}, h('p', {}, 'نماذج الحركة من TalktoFit وgym3d برخصة MIT. ',
+      h('a', { href: `${DATA}/talktofit-LICENSE.txt` }, 'رخصة TalktoFit'), ' ', h('a', { href: `${DATA}/equipment/gym3d-LICENSE.txt` }, 'رخصة gym3d'))),
+  )
+  const chosen = weeks.children[week - 1] as HTMLElement
+  weeks.scrollLeft += chosen.getBoundingClientRect().left - weeks.getBoundingClientRect().left - (weeks.clientWidth - chosen.clientWidth) / 2
+  warm(day, week)
+}
+
+function amount(item: Item) {
+  return h('small', {}, `${item.sets} × `, ltr(item.reps), item.unit === 's' && ' ثانية', item.each && ` ${item.each}`)
+}
+
+/** Fetches the motions of a day, so that they also play in a gym without a signal. */
+let warmed = ''
+function warm(day: string, week: number) {
+  const id = `${day}/${week}`
+  if (warmed === id || !navigator.serviceWorker?.controller) return
+  warmed = id
+  const files = new Set(itemsOf(day, week).flatMap((item) => schedule.exercises[item.ex].clips.flatMap((clip) => catalog[clip].files)))
+  void (async () => {
+    for (const file of files) {
+      if (warmed !== id) return
+      await fetch(`${DATA}/${file}`).then((r) => r.arrayBuffer()).catch(() => undefined)
+    }
+  })()
+}
+
+// ---- One exercise ----
+
+let player: ExercisePlayer | undefined
+function getPlayer() {
+  return (player ??= new ExercisePlayer($<HTMLCanvasElement>('stage'), { data: DATA, accent: 0xff5a45 }))
+}
+
+function say(text: string) {
+  $('message').textContent = text
+}
+
+function controls() {
+  $('play').textContent = running ? 'إيقاف' : 'تشغيل'
+  $('slow').setAttribute('aria-pressed', String(slow))
+}
+let running = true
+let slow = false
+$('play').onclick = () => {
+  running = !running
+  if (running) player?.play()
+  else player?.pause()
+  controls()
+}
+$('slow').onclick = () => {
+  slow = !slow
+  if (player) player.speed = slow ? 0.4 : 1
+  controls()
+}
+
+let wanted = ''
+async function load(clip: string) {
+  wanted = clip
+  say('جارٍ تحميل الحركة…')
+  try {
+    const stage = getPlayer()
+    running = true
+    stage.speed = slow ? 0.4 : 1
+    stage.play()
+    controls()
+    await stage.load(clip, 'male', catalog[clip].muscles.map((m) => m.share))
+    if (wanted === clip) say('')
+  } catch (error) {
+    if (wanted !== clip || (error instanceof DOMException && error.name === 'AbortError')) return
+    console.error(error)
+    say('تعذر تحميل الحركة. تأكد من الاتصال ثم افتح التمرين مرة ثانية.')
+  }
+}
+
+function showExercise(day: string, index: number) {
+  const plan = planOf(day)
+  const week = weekOf(plan.id)
+  const items = itemsOf(day, week)
+  const item = items[index]
+  const exercise = schedule.exercises[item.ex]
+  const { focus, name: dayName } = schedule.days[day]
+  const near = item.near ?? exercise.near
+  const cue = item.cue ?? exercise.cue
+  const tech = item.tech ? TECH[item.tech] : undefined
+
+  const anatomy = h('div', { class: 'anatomy' })
+  const open = (clip: string) => {
+    anatomy.replaceChildren(...motionInfo(clip))
+    void load(clip)
+  }
+  const heights = exercise.clips.length > 1 && h('div', { class: 'chips', role: 'group', 'aria-label': 'ارتفاع الكيبل' },
+    ...exercise.clips.map((clip, i) => h('button', { type: 'button', 'aria-pressed': String(i === 0), click: (e: Event) => {
+      choose(e.currentTarget as HTMLElement)
+      open(clip)
+    } }, ['منخفض', 'وسط', 'عالٍ'][i])))
+
+  const facts: [string, Child][] = [
+    ['المجموعات', String(item.sets)],
+    [item.unit === 's' ? 'الثواني' : 'التكرارات', ltr(item.reps)],
+    ['الراحة', item.rest && h('span', {}, ltr(item.rest.replace(' min', '')), ' د')],
+    ['الإحماء', item.warm && h('span', {}, ltr(item.warm), ' مجموعة')],
+    ['جهد المجموعات الأولى', item.sets > 1 && item.early && h('span', {}, ltr(item.early.replace('~', '')), ' من 10')],
+    ['جهد الأخيرة', item.last && h('span', {}, ltr(item.last.replace('~', '')), ' من 10')],
+  ]
+
+  details.replaceChildren(...[
+    h('div', { class: 'title' }, h('div', {}, h('h1', {}, nameOf(item)), h('small', {}, ltr(exercise.en))),
+      h('a', { class: 'back', href: `#${day}` }, dayName)),
+    near && h('p', { class: 'near' }, h('b', {}, 'حركة مشابهة: '), near),
+    heights,
+    h('dl', {}, ...facts.filter(([, v]) => v).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
+    tech && h('p', {}, h('b', {}, `آخر مجموعة ${tech[0]}: `), tech[1]),
+    focus && h('p', {}, h('b', {}, `${FOCUS[focus][0]}: `), FOCUS[focus][1]),
+    cue && h('p', {}, h('b', {}, 'ملاحظة: '), cue),
+    logger(day, week, item),
+    anatomy,
+    item.video && h('p', {}, h('a', { href: item.video, target: '_blank', rel: 'noopener' }, 'فيديو شرح التمرين في يوتيوب')),
+    exercise.alts.length > 0 && h('p', {}, h('b', {}, 'البدائل في برنامجك: '), ...exercise.alts.flatMap((a, i) => [i > 0 && '، ', ltr(a)])),
+    h('nav', { class: 'steps' },
+      index > 0 && h('a', { href: `#${day}-${index}` }, 'السابق'),
+      index < items.length - 1 ? h('a', { class: 'main', href: `#${day}-${index + 2}` }, 'التمرين التالي')
+        : h('a', { class: 'main', href: `#${day}` }, 'إنهاء اليوم')),
+  ].filter((c): c is HTMLElement => Boolean(c)))
+  open(exercise.clips[0])
+}
+
+function choose(button: HTMLElement) {
+  for (const other of button.parentElement!.children) other.setAttribute('aria-pressed', String(other === button))
+}
+
+function motionInfo(clip: string) {
+  const { muscles, mistakes } = catalog[clip]
+  const forms = h('div', { class: 'chips', hidden: true, role: 'group', 'aria-label': 'المقارنة' })
+  const wrongs = h('div', { class: 'chips', role: 'group', 'aria-label': 'الأخطاء الشائعة' })
+  const parts = h('div', { class: 'chips', role: 'group', 'aria-label': 'العضلات' })
+  const reset = (group: HTMLElement) => [...group.children].forEach((b) => b.setAttribute('aria-pressed', 'false'))
+
+  parts.append(...muscles.map((m, i) => h('button', { type: 'button', 'aria-pressed': 'false', click: (e: Event) => {
+    const button = e.currentTarget as HTMLElement
+    const on = button.getAttribute('aria-pressed') === 'true'
+    reset(parts)
+    reset(wrongs)
+    forms.hidden = true
+    button.setAttribute('aria-pressed', String(!on))
+    player?.compare(null)
+    player?.select(on ? 0 : i + 1)
+  } }, muscleNames[m.name] ?? m.name)))
+
+  wrongs.append(...mistakes.map((m) => h('button', { type: 'button', 'aria-pressed': 'false', click: (e: Event) => {
+    const button = e.currentTarget as HTMLElement
+    const on = button.getAttribute('aria-pressed') === 'true'
+    reset(wrongs)
+    reset(parts)
+    player?.select(0)
+    button.setAttribute('aria-pressed', String(!on))
+    forms.hidden = on
+    player?.compare(on ? null : m)
+    forms.replaceChildren(...(on ? [] : [true, false].map((bad) => h('button', { type: 'button', class: bad ? 'bad' : 'good', 'aria-pressed': String(bad), click: (f: Event) => {
+      choose(f.currentTarget as HTMLElement)
+      player?.compare(m, bad)
+    } }, bad ? 'الخطأ' : 'الصحيح'))))
+  } }, mistakeNames[m.label] ?? m.label)))
+
+  return [
+    h('h2', {}, 'العضلات العاملة'), parts,
+    ...(mistakes.length ? [h('h2', {}, 'أخطاء شائعة'), wrongs, forms] : []),
+  ]
+}
+
+function logger(day: string, week: number, item: Item) {
+  const saved = log.get(day, week, item.ex)
+  const sets: log.SetEntry[] = Array.from({ length: Math.max(item.sets, saved?.sets.length ?? 0) }, (_, i) => [...(saved?.sets[i] ?? ['', ''])] as log.SetEntry)
+  const last = log.history(item.ex).find((e) => e.id !== `${day}/${week}/${item.ex}`)
+  const note = h('p', { class: 'saved', role: 'status' })
+  const past = h('div')
+  const rows = h('div', { class: 'sets' })
+  const many = item.unit === 's' ? 'ثانية' : 'تكرار'
+
+  const keep = () => {
+    note.textContent = log.save(day, week, item.ex, sets) ? 'محفوظ على جهازك' : 'لم يُحفظ: المتصفح يمنع التخزين. اخرج من التصفح الخاص.'
+    past.replaceChildren(...pastTable(item))
+  }
+  const field = (set: number, part: 0 | 1, label: string, hint: string) => {
+    const input = h('input', {
+      id: `s${set}-${part}`, type: 'text', inputmode: part ? 'numeric' : 'decimal', autocomplete: 'off', enterkeyhint: 'next', maxlength: 6,
+      placeholder: hint, 'aria-label': `المجموعة ${set + 1}: ${label}`,
+    }) as HTMLInputElement
+    input.value = sets[set][part]
+    input.addEventListener('input', () => {
+      const value = log.number(input.value)
+      if (value !== input.value) input.value = value
+      sets[set][part] = value
+      keep()
+    })
+    input.addEventListener('focus', () => input.select())
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return
+      const all = [...rows.querySelectorAll('input')]
+      const next = all[all.indexOf(input) + 1]
+      if (next) next.focus()
+      else input.blur()
+    })
+    return h('label', {}, input, h('span', {}, label))
+  }
+  const row = (i: number) => h('div', { class: 'set' }, h('b', {}, String(i + 1)),
+    field(i, 0, 'كجم', last?.sets[i]?.[0] || ''), field(i, 1, many, last?.sets[i]?.[1] || item.reps))
+  rows.append(...sets.map((_, i) => row(i)))
+  past.append(...pastTable(item))
+
+  return h('section', { class: 'log' },
+    h('div', { class: 'title' }, h('h2', {}, 'سجّل مجموعاتك'), h('span', {}, `الأسبوع ${week}`)),
+    last && h('p', { class: 'last' }, h('b', {}, `آخر مرة، ${date.format(last.at)}: `), describe(log.best(last.sets) ?? ['', ''], item.unit)),
+    rows,
+    h('div', { class: 'under' }, h('button', { type: 'button', click: () => {
+      sets.push(['', ''])
+      rows.append(row(sets.length - 1))
+    } }, 'أضف مجموعة'), note),
+    past)
+}
+
+/** Best set of each time, with the change in weight since the time before. */
+function pastTable(item: Item) {
+  const all = log.history(item.ex).flatMap((e) => {
+    const top = log.best(e.sets)
+    return top ? [{ ...e, top }] : []
+  })
+  if (!all.length) return []
+  return [h('h2', {}, 'أفضل مجموعة كل مرة'), h('table', {},
+    h('thead', {}, h('tr', {}, ...['التاريخ', 'اليوم', 'كجم', item.unit === 's' ? 'ثانية' : 'تكرار', 'الفرق'].map((t) => h('th', { scope: 'col' }, t)))),
+    h('tbody', {}, ...all.map((e, i) => h('tr', {},
+      h('td', {}, date.format(e.at)), h('td', {}, `${schedule.days[e.day]?.name ?? e.day}، أ${e.week}`),
+      h('td', {}, e.top[0] || '–'), h('td', {}, e.top[1] || '–'), h('td', {}, change(e.top, all[i + 1]?.top))))))]
+}
+
+function change(now: log.SetEntry, before?: log.SetEntry): Child {
+  if (!before || !now[0] || !before[0]) return '–'
+  const by = Math.round((Number(now[0]) - Number(before[0])) * 100) / 100
+  return h('span', { class: by > 0 ? 'up' : by < 0 ? 'down' : '' }, ltr(by > 0 ? `+${by}` : by < 0 ? `−${-by}` : '0'))
+}
+
+// ---- Progress ----
+
+function showProgress() {
+  const rows = Object.entries(schedule.exercises).flatMap(([id, exercise]) => {
+    const tops = log.history(id).flatMap((e) => (log.best(e.sets) ? [{ at: e.at, top: log.best(e.sets)! }] : []))
+    return tops.length ? [{ exercise, tops }] : []
+  }).sort((a, b) => b.tops[0].at - a.tops[0].at)
+
+  view.replaceChildren(
+    h('header', {}, h('h1', {}, 'التقدم'), h('nav', {}, h('a', { href: `#${home()}` }, 'التمارين'))),
+    rows.length
+      ? h('section', { class: 'day' }, h('p', { class: 'hint' }, 'أثقل مجموعة في أول مرة وآخر مرة، بالكيلو.'),
+        h('table', {},
+          h('thead', {}, h('tr', {}, ...['التمرين', 'المرات', 'أول', 'آخر', 'الفرق'].map((t) => h('th', { scope: 'col' }, t)))),
+          h('tbody', {}, ...rows.map(({ exercise, tops }) => {
+            const first = tops[tops.length - 1].top
+            return h('tr', {}, h('th', { scope: 'row' }, exercise.ar), h('td', {}, String(tops.length)),
+              h('td', {}, first[0] || '–'), h('td', {}, tops[0].top[0] || '–'), h('td', {}, tops.length > 1 ? change(tops[0].top, first) : '–'))
+          }))))
+      : h('section', { class: 'day' }, h('p', {}, 'لا توجد سجلات بعد. افتح أي تمرين واكتب الوزن والتكرارات، وسيظهر تطورك هنا.')),
+  )
+}
+
+// ---- Backup ----
+
+const dialog = $<HTMLDialogElement>('backup')
+const text = $<HTMLTextAreaElement>('backup-text')
+function openBackup() {
+  text.value = log.dump()
+  $('backup-note').textContent = ''
+  dialog.showModal()
+}
+$('backup-close').onclick = () => dialog.close()
+$('backup-copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(log.dump())
+    $('backup-note').textContent = 'تم النسخ.'
+  } catch {
+    text.value = log.dump()
+    text.select()
+    $('backup-note').textContent = 'حدد النص وانسخه يدويًا.'
+  }
+}
+$('backup-restore').onclick = () => {
+  try {
+    $('backup-note').textContent = `تمت استعادة ${log.restore(text.value)} سجل.`
+    route()
+  } catch {
+    $('backup-note').textContent = 'النص ليس نسخة صالحة. الصق النص كاملًا كما نسخته.'
+  }
+}
+
+// ---- Addresses: #u1 is a day, #u1-3 its third exercise ----
+
+const home = () => schedule.plans.find((p) => p.id === place.plan)!.days[0]
+
+function route() {
+  const hash = location.hash.slice(1)
+  const [day, number] = hash.split('-')
+  const known = Object.hasOwn(schedule.days, day)
+  const index = known ? Number(number) - 1 : -1
+  const exercise = known && Boolean(itemsOf(day, weekOf(planOf(day).id))[index])
+  view.hidden = exercise
+  details.hidden = $('player').hidden = !exercise
+  if (!exercise) {
+    wanted = ''
+    player?.pause()
+  }
+  if (known) {
+    place.plan = planOf(day).id
+    remember()
+  }
+  if (exercise) showExercise(day, index)
+  else if (hash === 'progress') showProgress()
+  else showDay(known ? day : home())
+}
+let before = ''
+addEventListener('hashchange', () => {
+  route()
+  // Changing the day keeps the place on the page.
+  const kind = location.hash.replace(/^#[a-z0-9]+$/, '#')
+  if (kind !== before) scrollTo(0, 0)
+  before = kind
+})
+route()
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => undefined)
+void navigator.storage?.persist?.().catch(() => undefined)

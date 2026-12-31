@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>تماريني</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d191b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="تماريني">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon.png">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<main id="view"></main>
+<section id="player" hidden aria-label="الحركة ثلاثية الأبعاد">
+  <canvas id="stage" aria-label="اسحب لتدوير الجسم"></canvas>
+  <p id="message" role="status"></p>
+  <div class="bar">
+    <button id="play" type="button">إيقاف</button>
+    <button id="slow" type="button" aria-pressed="false">بطيء</button>
+  </div>
+</section>
+<main id="details" hidden></main>
+<dialog id="backup" aria-labelledby="backup-title">
+  <h2 id="backup-title">نسخة احتياطية</h2>
+  <p>سجلاتك محفوظة على هذا الجهاز فقط. انسخ النص واحفظه في الملاحظات، أو الصق نسخة سابقة لاستعادتها.</p>
+  <textarea id="backup-text" dir="ltr" rows="7" aria-label="نص النسخة الاحتياطية"></textarea>
+  <p id="backup-note" role="status"></p>
+  <div class="row">
+    <button id="backup-copy" type="button" class="main">نسخ</button>
+    <button id="backup-restore" type="button">استعادة</button>
+    <button id="backup-close" type="button">إغلاق</button>
+  </div>
+</dialog>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
