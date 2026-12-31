@@ -286,7 +286,7 @@ function showExercise(day: string, index: number) {
 
   const facts: [string, Child][] = [
     ['المجموعات', String(item.sets)],
-    [item.unit === 's' ? 'الثواني' : 'التكرارات', ltr(item.reps)],
+    [item.unit === 's' ? 'الثواني' : 'التكرارات', h('span', {}, ltr(item.reps), item.each && h('small', {}, item.each))],
     ['الراحة', item.rest && h('span', {}, ltr(item.rest.split(' ')[0]), item.rest.endsWith(' s') ? ' ث' : ' د')],
     ['توقف قبل الفشل بـ', item.spare && ltr(item.spare)],
     ['الإحماء', item.warm && h('span', {}, ltr(item.warm), ' مجموعة')],

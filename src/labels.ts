@@ -24,4 +24,5 @@ export const mistakes: Record<string, string> = {
   'Pulling on the neck': 'شد الرقبة', 'Rushing the reps': 'الاستعجال في التكرارات', 'Shoulders creep up to the ears': 'الكتفان يرتفعان نحو الأذنين', 'Shoulders rise only a little': 'رفع بسيط للكتفين',
   'Shoulders roll forward': 'الكتفان يتقدمان', 'Squat is too shallow': 'السكوات غير عميق', 'Squatting instead of hinging': 'النزول كسكوات بدل دفع الورك للخلف', 'Torso tips over the front leg': 'الجذع يميل فوق الرجل الأمامية',
   'Upper back slouches': 'أعلى الظهر ينحني', 'Weight drifts forward': 'الوزن يبتعد للأمام', 'Wrists bend back': 'الرسغ ينثني للخلف',
+  'Hips roll open': 'الحوض يدور للخارج', 'Forearms lift off the legs': 'الساعد يرتفع عن الفخذ', 'Trunk gives way to the pull': 'الجذع يدور مع الكيبل',
 }
