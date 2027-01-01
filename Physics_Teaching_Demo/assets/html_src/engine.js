@@ -34,7 +34,7 @@ const Deck={i:-1,step:0,inst:null,el:null,frozen:false,auto:false,t:0,
   const f=this.inst.steps&&this.inst.steps[k];if(f)f(tl,instant);if(instant)tl.progress(1)},
  clear(){$$('.slide').forEach(e=>{gsap.killTweensOf([e,...$$('*',e)]);e.remove()})},
  go(i,step=0){if(i<0||i>=slides.length)return;this.freeze(false);const old=this.el,dir=i>this.i?1:-1;$$('.slide').forEach(e=>{if(e!==old)e.remove()});
-  const first=this.i<0;this.build(i,step,true);const el=this.el;location.replace('#'+(i+1));
+  const first=this.i<0;this.build(i,step,true);const el=this.el;try{location.replace('#'+(i+1))}catch(e){}
   const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
   gsap.to('#bg',{x:i*34,y:Math.sin(i*1.3)*60,rotation:i*2.2,duration:1.5,ease:'power3.inOut',transformOrigin:'50% 50%'});
   if(old&&!first){Snd.move();old.style.pointerEvents='none';const D=calm?.25:.75;
