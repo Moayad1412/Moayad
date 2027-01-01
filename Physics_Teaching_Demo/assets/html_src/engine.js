@@ -1,6 +1,6 @@
 'use strict';
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
-const NS='http://www.w3.org/2000/svg',COL={B:'#3ddc97',v:'#ff6b6b',I:'#ffc53d'};
+const NS='http://www.w3.org/2000/svg',COL={B:'#0a9440',v:'#e0252b',I:'#7a1fa2'};
 const svgEl=(n,a={},p)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);p&&p.append(e);return e};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*t;
 /* سهم متجه قابل للتحديث كل إطار */
@@ -17,15 +17,20 @@ const Snd={on:false,ctx:null,tone(f,d,g=.05,type='sine',when=0){if(!this.on)retu
  step(){this.tone(620,.12,.03)},move(){this.tone(330,.35,.035);this.tone(495,.4,.025,'sine',.07)},good(){this.tone(660,.25,.05);this.tone(990,.4,.05,'sine',.12)},bad(){this.tone(220,.3,.045,'triangle')},
  toggle(){this.on=!this.on;if(this.on){this.ctx=this.ctx||new(window.AudioContext||window.webkitAudioContext)();this.ctx.resume();this.step()}}};
 const slides=[];const slide=d=>slides.push(d);
+/* الشريط الأحمر: يتحول شكله بين الشرائح كعناصر صفحات الكتاب */
+const RED={cover:{w:1230,a:0,h:1900},corner:{w:225,a:0,h:190},band:{w:1920,a:168,h:168},none:{w:30,a:0,h:0}},red={...RED.cover};
+const drawRed=()=>{const{w,a,h}=red,x=1920-w;$('#red path').setAttribute('d',`M1920 0H${x}V${a}C${x+.25*w} ${a+.75*(h-a)} ${x+.6*w} ${h} 1920 ${h}Z`);$('#red .o').setAttribute('d',$('#red path').getAttribute('d'))};
 const Deck={i:-1,step:0,inst:null,el:null,frozen:false,auto:false,t:0,
  build(i,step,enter){const d=slides[i],el=document.createElement('section');el.className='slide';el.dataset.i=i;el.setAttribute('aria-label',d.name);el.innerHTML=d.html();
   $('#deck').append(el);this.el=el;this.i=i;this.step=0;this.t=0;
-  $$('[data-s]',el).forEach(e=>gsap.set(e,{autoAlpha:0}));
+  $$('[data-s]',el).forEach(e=>gsap.set(e,{autoAlpha:0}));$$('[data-h]',el).forEach(e=>e.classList.add('hl'));
+  gsap.to(red,{...RED[d.red||'corner'],duration:enter?1:.01,ease:'power3.inOut',overwrite:true,onUpdate:drawRed});gsap.to('#stage',{backgroundColor:d.bg||'#ffffff',duration:enter?.8:.01,overwrite:'auto'});
   this.inst=d.init?d.init(el)||{}:{};
   if(enter&&this.inst.enter)this.inst.enter();
   for(let k=1;k<=step;k++)this.play(k,true);this.ui()},
  play(k,instant){this.step=k;const tl=gsap.timeline(),els=$$(`[data-s="${k}"]`,this.el);
   if(els.length)tl.fromTo(els,{autoAlpha:0,y:16},{autoAlpha:1,y:0,duration:.55,stagger:.12,ease:'power2.out'});
+  const hs=$$(`[data-h="${k}"]`,this.el);if(hs.length)tl.fromTo(hs,{backgroundSize:'0% 100%'},{backgroundSize:'100% 100%',duration:.8,ease:'power1.inOut'},.35);
   const f=this.inst.steps&&this.inst.steps[k];if(f)f(tl,instant);if(instant)tl.progress(1)},
  clear(){$$('.slide').forEach(e=>{gsap.killTweensOf([e,...$$('*',e)]);e.remove()})},
  go(i,step=0){if(i<0||i>=slides.length)return;this.freeze(false);const old=this.el,dir=i>this.i?1:-1;$$('.slide').forEach(e=>{if(e!==old)e.remove()});
