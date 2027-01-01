@@ -89,3 +89,10 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
 
 .fig{display:block;height:auto}
 .cap{font-size:33px;line-height:1.4;color:var(--ink)}.cap i{display:inline-block;width:20px;height:20px;background:#f08a1d;margin-left:12px}.cap b{color:var(--red)}
+
+/* الجوال: أزرار كبيرة أسفل الشريحة في الوضع الطولي */
+#mob{display:none}
+html{touch-action:manipulation}
+@media(orientation:portrait) and (max-width:900px){#mob{display:block;position:fixed;inset:auto 16px 24px;text-align:center}#mob p{font-size:16px;color:#4a4757;margin-bottom:14px}#mob div{display:flex;gap:12px}#mob button{flex:1;min-height:56px;border:0;border-radius:12px;font:600 19px 'Readex',Tahoma,sans-serif;background:#1f3f8f;color:#fff}#mob #mPrev{background:#fff;color:#1f3f8f;border:2px solid #1f3f8f}}
+#lab *{pointer-events:none}
+#lab [data-drag]{pointer-events:all}

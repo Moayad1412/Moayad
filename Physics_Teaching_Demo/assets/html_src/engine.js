@@ -60,6 +60,12 @@ function start(){
   if($('#help').classList.contains('open')&&k==='Escape')return $('#help').classList.remove('open');
   const c=e.code;let a=['ArrowLeft','ArrowDown','PageDown',' ','Enter'].includes(k)?'bNext':['ArrowRight','ArrowUp','PageUp','Backspace'].includes(k)?'bPrev':{KeyR:'bReplay',KeyP:'bPause',KeyA:'bAuto',KeyM:'bSound',KeyF:'bFull',KeyH:'bHelp'}[c];
   if(k==='Home')Deck.go(0);else if(k==='End')Deck.go(slides.length-1);else if(a)act[a]();else return;e.preventDefault()});
- let tx=null;addEventListener('touchstart',e=>{tx=e.target.closest('[data-drag],input,button')?null:e.touches[0].clientX},{passive:true});addEventListener('touchend',e=>{if(tx===null)return;const d=e.changedTouches[0].clientX-tx;if(Math.abs(d)>60)d>0?Deck.next():Deck.prev()},{passive:true});
+ // اللمس: سحب للتنقل، ونقرة قصيرة للتقدم (الربع الأيمن للرجوع)
+ let tx=null,ty0=0,tt=0;
+ addEventListener('touchstart',e=>{const t=e.touches[0];tx=e.touches.length>1||e.target.closest('[data-drag],input,button,#help,#bar')?null:t.clientX;ty0=t.clientY;tt=e.timeStamp},{passive:true});
+ addEventListener('touchend',e=>{if(tx===null)return;const t=e.changedTouches[0],d=t.clientX-tx,v=t.clientY-ty0,x0=tx;tx=null;
+  if(Math.abs(d)>45&&Math.abs(d)>Math.abs(v))d>0?Deck.next():Deck.prev();
+  else if(Math.hypot(d,v)<12&&e.timeStamp-tt<500)x0>innerWidth*.75?Deck.prev():Deck.next()},{passive:true});
+ $('#mNext').onclick=()=>Deck.next();$('#mPrev').onclick=()=>Deck.prev();
  gsap.ticker.lagSmoothing(500,33);let last=performance.now();gsap.ticker.add(()=>{const n=performance.now(),dt=Math.min(.05,(n-last)/1000);last=n;Deck.tick(dt)});
  const h=parseInt(location.hash.slice(1));Deck.go(h>=1&&h<=slides.length?h-1:0)}
